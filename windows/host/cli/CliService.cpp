@@ -171,7 +171,7 @@ int runStartViewOnly() {
                 return fail("Existing TailRemote host is in Control mode; no View-only host was selected.");
             }
             const auto direct = row["direct"];
-            const bool ready = !row.str("url").empty() || direct.boolean("listening", false)
+            const bool ready = !row.str("url").empty() || (direct.boolean("enabled", false) && direct.str("error").empty())
                 || !row.str("networkError").empty();
             lastStatus = std::move(status);
             if (ready) return emitStatus(*lastStatus, false);
