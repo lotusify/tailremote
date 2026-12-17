@@ -32,14 +32,14 @@ const char* querySystemCursorShape() {
 }
 } // namespace
 
-bool Desktop::isSecureDesktopActive() {
+bool Desktop::isSecureDesktopActive() const {
     HDESK input = OpenInputDesktop(0, FALSE, DESKTOP_READOBJECTS);
-    if (!input) return false;
+    if (!input) return defaultDesktopOnly_;
     wchar_t name[128]{};
     DWORD needed = 0;
     bool got = GetUserObjectInformationW(input, UOI_NAME, name, sizeof(name), &needed) != FALSE;
     CloseDesktop(input);
-    return got && _wcsicmp(name, L"Default") != 0;
+    return got ? _wcsicmp(name, L"Default") != 0 : defaultDesktopOnly_;
 }
 
 const char* Desktop::captureMode() const {
@@ -63,7 +63,7 @@ bool Desktop::openDefaultCapture(bool showCursor) {
 }
 
 bool Desktop::openBridge(bool showCursor) {
-    if (bridgeUnsupported_) return false;
+    if (defaultDesktopOnly_ || bridgeUnsupported_) return false;
     BridgeConnectStatus status = BridgeConnectStatus::Transient;
     wgcBridge_ = WgcBridgeClient::connect(device_.Get(), adapterLuid_, displayName_,
         bounds_.right - bounds_.left, bounds_.bottom - bounds_.top, showCursor, hdr_, &status);
@@ -82,11 +82,12 @@ void Desktop::resetCachedCaptureState() {
 }
 
 CaptureResult Desktop::captureFrame(unsigned timeout, bool showCursor, std::string* err) {
+    if (defaultDesktopOnly_ && isSecureDesktopActive()) return CaptureResult::DesktopSwitch;
     cursorShape_ = querySystemCursorShape();
     if (softwareGdiFallback_) {
         return captureSoftwareGdi(timeout, showCursor, err);
     }
-    bool secureActive = isSecureDesktopActive();
+    bool secureActive = !defaultDesktopOnly_ && isSecureDesktopActive();
     if (monitorCapture_) {
         const ULONGLONG now = GetTickCount64();
         if (now >= nextHdrCheckAt_) {
@@ -164,6 +165,7 @@ CaptureResult Desktop::captureFrame(unsigned timeout, bool showCursor, std::stri
             return sizeMismatch ? CaptureResult::Recreate : CaptureResult::Frame;
         }
         secureActive = isSecureDesktopActive();
+        if (defaultDesktopOnly_ && secureActive) return CaptureResult::DesktopSwitch;
         if (readErr) {
             if (!monitorCapture_) return CaptureResult::Error;
             if (device_->GetDeviceRemovedReason() != S_OK) return CaptureResult::Recreate;
@@ -203,6 +205,7 @@ CaptureResult Desktop::captureFrame(unsigned timeout, bool showCursor, std::stri
             }
             if (monitorCapture_) {
                 if (isSecureDesktopActive()) {
+                    if (defaultDesktopOnly_) return CaptureResult::DesktopSwitch;
                     if (!outputDevice_ && !usingFallbackAdapter_) {
                         ComPtr<IDXGIFactory1> factory;
                         ComPtr<IDXGIAdapter1> fallbackAdapter;
@@ -263,6 +266,7 @@ CaptureResult Desktop::captureFrame(unsigned timeout, bool showCursor, std::stri
     auto hr = duplication_->AcquireNextFrame(timeout, &info, &resource);
     if (hr == DXGI_ERROR_WAIT_TIMEOUT && (received_ || isSecureDesktopActive())) {
         if (!received_ && monitorCapture_ && isSecureDesktopActive()) {
+            if (defaultDesktopOnly_) return CaptureResult::DesktopSwitch;
             const ULONGLONG now = GetTickCount64();
             secureDupDeadline_ = startDeadlineOnce(secureDupDeadline_, now, kSecureDesktopGraceMs);
             if (now >= secureDupDeadline_) {

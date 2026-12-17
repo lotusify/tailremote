@@ -211,7 +211,7 @@ void Session::startVideoLocked(VideoCodec codec, H264Profile h264Profile, Captur
         },
         [this](const char* shape) {
             sendMessage(std::string(R"({"type":"cursor-shape","cursor":")") + shape + R"("})");
-        });
+        }, viewOnly_);
     std::lock_guard lock(videoMutex_);
     video_ = std::move(pipeline);
 }

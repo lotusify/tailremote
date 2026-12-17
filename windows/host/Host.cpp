@@ -100,6 +100,9 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
     };
     const std::function<std::vector<Display>()> available = [&] {
         auto outputs = displays();
+        if (viewOnly) {
+            std::erase_if(outputs, [](const auto& d){ return vdd::isVirtualOutput(d.name); });
+        }
         if (test && testOutput)
             std::erase_if(outputs,[&](const auto& d){return d.primary || d.id!=testOutput;});
         if (test && fixtureWindow) {

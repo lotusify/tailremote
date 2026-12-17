@@ -76,7 +76,7 @@ bool Desktop::tryEnableSecureGdiFallback(bool allowed, const DesktopSyncState& s
                                          HRESULT fallbackHr, const char* fallbackOp, std::string* err) {
     const UINT w = static_cast<UINT>(bounds_.right - bounds_.left);
     const UINT h = static_cast<UINT>(bounds_.bottom - bounds_.top);
-    if (allowed && ensureCompositedSurface(w, h)) {
+    if (!defaultDesktopOnly_ && allowed && ensureCompositedSurface(w, h)) {
         resetCachedCaptureState();
         gdiSecureFallback_ = true;
         nextGdiCaptureAt_ = 0;
@@ -91,6 +91,7 @@ bool Desktop::tryEnableSecureGdiFallback(bool allowed, const DesktopSyncState& s
 }
 
 CaptureResult Desktop::captureSecureGdi(unsigned timeout, bool showCursor, std::string* err) {
+    if (defaultDesktopOnly_) return CaptureResult::DesktopSwitch;
     const auto sync = checkThreadInputDesktop();
     if (sync.mismatch) {
         return CaptureResult::DesktopSwitch;

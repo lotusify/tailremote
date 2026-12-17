@@ -351,8 +351,11 @@ bool Desktop::queryLiveOutputHdr(LUID adapterLuid, const std::wstring& deviceNam
 }
 
 std::unique_ptr<Desktop> Desktop::create(const Display& display, std::string* err,
-                                         int targetWidth, int targetHeight) {
+                                         int targetWidth, int targetHeight, bool defaultDesktopOnly) {
     std::unique_ptr<Desktop> d(new Desktop());
+    d->defaultDesktopOnly_ = defaultDesktopOnly;
+    d->bridgeUnsupported_ = defaultDesktopOnly;
+    if (defaultDesktopOnly && d->isSecureDesktopActive()) return {};
     if (!d->init(display, err, targetWidth, targetHeight)) return nullptr;
     return d;
 }
@@ -396,6 +399,7 @@ bool Desktop::init(const Display& display, std::string* err, int targetWidth, in
         outputDevice_.Reset();
     }
     const bool secureAtInit = monitorCapture_ && isSecureDesktopActive();
+    if (defaultDesktopOnly_ && secureAtInit) return false;
     if (secureAtInit && !outputDevice_ && !displayName_.empty()) {
         ComPtr<IDXGIFactory1> factory;
         if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))) && factory) {
@@ -476,6 +480,7 @@ bool Desktop::init(const Display& display, std::string* err, int targetWidth, in
         graphics_ = GraphicsCapture::create(monitor_, device_.Get(), display.window, false, false, err, nullptr, hdr_);
         if (!graphics_) return false;
     } else if (isSecureDesktopActive()) {
+        if (defaultDesktopOnly_) return false;
         const auto sync = checkThreadInputDesktop();
         if (sync.mismatch) {
             setHrError(HRESULT_FROM_WIN32(ERROR_BUSY), "Switch to secure desktop", err);

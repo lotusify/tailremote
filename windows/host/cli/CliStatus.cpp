@@ -155,6 +155,7 @@ int emitStatus(const JsonDoc& statusDoc, bool includePeers) {
         }
         std::fprintf(stdout, "Host:     %s\n", hostLine.c_str());
     }
+    if (status.boolean("viewOnly", false)) std::fputs("Mode:     View only\n", stdout);
     std::fprintf(stdout, "Status:   %s\n", ready ? "Ready" : "Action required");
     std::fprintf(stdout, "URL:      %s\n", url.empty() ? "(unavailable)" : url.c_str());
     if (directEnabled) {
@@ -332,7 +333,7 @@ int runStatus() {
         std::fflush(stderr);
         return 1;
     }
-    return emitStatus(*status, true);
+    return emitStatus(*status, !status->root().boolean("viewOnly", false));
 }
 
 } // namespace tv::cli

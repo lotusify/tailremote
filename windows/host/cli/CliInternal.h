@@ -10,4 +10,6 @@ int emitStatus(const JsonDoc& statusDoc, bool includePeers);
 int runStatus();
 int runStart();
 int runStop();
+int runStartViewOnly();
+int runStopViewOnly();
 } // namespace tv::cli

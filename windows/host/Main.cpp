@@ -7,6 +7,7 @@
 #include "Tailnet.h"
 #include "updater/Updater.h"
 #include "VirtualDisplay.h"
+#include "ViewOnly.h"
 #include "WinFs.h"
 #include <windows.h>
 #include <winhttp.h>
@@ -28,6 +29,7 @@ int runInstaller(HINSTANCE instance, int show);
 namespace {
 std::atomic_bool quitting = false;
 bool viewOnlyMode = false;
+bool viewOnlyBackground = false;
 HANDLE stopEvent = nullptr;
 NOTIFYICONDATAW icon{sizeof(icon)};
 constexpr UINT tray = WM_APP + 1;
@@ -186,8 +188,10 @@ HANDLE acquireTrayMutexWithHandoff(bool serviceMode, bool managedService, bool o
     if (GetLastError() != ERROR_ALREADY_EXISTS) return traySingle;
     if (viewOnlyMode) {
         CloseHandle(traySingle);
-        MessageBoxW(nullptr, L"Quit the existing TailRemote tray before starting View only.",
-                    L"TailRemote: View only", MB_ICONWARNING);
+        if (!viewOnlyBackground) {
+            MessageBoxW(nullptr, L"Quit the existing TailRemote tray before starting View only.",
+                        L"TailRemote: View only", MB_ICONWARNING);
+        }
         return nullptr;
     }
 
@@ -246,7 +250,7 @@ void panel(const wchar_t* params) {
 
 LRESULT CALLBACK messages(HWND window, UINT msg, WPARAM w, LPARAM l) {
     if (taskbarCreatedMsg && msg == taskbarCreatedMsg) {
-        Shell_NotifyIconW(NIM_ADD, &icon);
+        if (!viewOnlyBackground) Shell_NotifyIconW(NIM_ADD, &icon);
         return 0;
     }
     if (msg == msgStartupWarning) {
@@ -288,7 +292,7 @@ LRESULT CALLBACK messages(HWND window, UINT msg, WPARAM w, LPARAM l) {
     if (msg == WM_DESTROY) {
         quitting = true;
         if (stopEvent) SetEvent(stopEvent);
-        Shell_NotifyIconW(NIM_DELETE, &icon);
+        if (!viewOnlyBackground) Shell_NotifyIconW(NIM_DELETE, &icon);
         PostQuitMessage(0);
         return 0;
     }
@@ -357,16 +361,30 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
     }
 
     viewOnlyMode = cliArgs.size() >= 2 && cliArgs[1] == "--view-only";
-    if (viewOnlyMode && cliArgs.size() != 2) {
+    viewOnlyBackground = viewOnlyMode && cliArgs.size() == 3 && cliArgs[2] == "--headless";
+    if (viewOnlyMode && cliArgs.size() != 2 && !viewOnlyBackground) {
         MessageBoxW(nullptr, L"Start the portable host with TailRemote.exe --view-only.",
                     L"TailRemote: View only", MB_ICONWARNING);
         return 1;
     }
+    const auto viewOnlyStartupError = [](const wchar_t* message) {
+        if (viewOnlyBackground) OutputDebugStringW(message);
+        else MessageBoxW(nullptr, message, L"TailRemote: View only", MB_ICONWARNING);
+        return 1;
+    };
+    if (viewOnlyMode) {
+        DWORD sessionId = 0, needed = 0;
+        USEROBJECTFLAGS station{};
+        if (!ProcessIdToSessionId(GetCurrentProcessId(), &sessionId) || sessionId == 0 ||
+            !GetUserObjectInformationW(GetProcessWindowStation(), UOI_FLAGS, &station, sizeof(station), &needed) ||
+            !(station.dwFlags & WSF_VISIBLE)) {
+            return viewOnlyStartupError(L"Start View only in the signed-in interactive Windows session.");
+        }
+    }
     const bool serviceRunning = isServiceHostRunning();
     if (viewOnlyMode && serviceRunning) {
-        MessageBoxW(nullptr, L"Quit the existing TailRemote host and stop its Remote Unlock service before starting View only.",
-                    L"TailRemote: View only", MB_ICONWARNING);
-        return 1;
+        return viewOnlyStartupError(
+            L"Quit the existing TailRemote host and stop its Remote Unlock service before starting View only.");
     }
     const bool managedService = !viewOnlyMode && tv::serviceManaged();
     const bool serviceMode = managedService || serviceRunning;
@@ -375,12 +393,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
         hostSingle = CreateMutexW(nullptr, FALSE, L"Local\\TailRemote.Host");
         if (!hostSingle) return 1;
         if (GetLastError() == ERROR_ALREADY_EXISTS) {
-            if (viewOnlyMode) {
-                MessageBoxW(nullptr, L"Quit the existing TailRemote host before starting View only.",
-                            L"TailRemote: View only", MB_ICONWARNING);
-            } else if (arg != L"--tray") panel();
             CloseHandle(hostSingle);
-            return viewOnlyMode ? 1 : 0;
+            if (viewOnlyMode) return viewOnlyStartupError(L"Quit the existing TailRemote host before starting View only.");
+            if (arg != L"--tray") panel();
+            return 0;
         }
     }
     HANDLE traySingle = acquireTrayMutexWithHandoff(serviceMode, managedService, arg != L"--tray");
@@ -394,7 +410,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
     WNDCLASSW wc{};
     wc.lpfnWndProc = messages; wc.hInstance = instance; wc.lpszClassName = L"TailRemoteHost";
     RegisterClassW(&wc);
-    HWND window = CreateWindowW(wc.lpszClassName, L"TailRemote", 0, 0,0,0,0,nullptr,nullptr,instance,nullptr);
+    HWND window = CreateWindowW(wc.lpszClassName, viewOnlyMode ? tv::view_only::kHostWindowTitle : L"TailRemote", 0, 0,0,0,0,nullptr,nullptr,instance,nullptr);
     if (!window) {
         CloseHandle(traySingle);
         if (hostSingle) CloseHandle(hostSingle);
@@ -403,12 +419,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
     icon.hWnd = window; icon.uID = 1; icon.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     icon.uCallbackMessage = tray; icon.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(101));
     wcscpy_s(icon.szTip, viewOnlyMode ? L"TailRemote: View only" : L"TailRemote");
-    Shell_NotifyIconW(NIM_ADD, &icon);
+    if (!viewOnlyBackground) Shell_NotifyIconW(NIM_ADD, &icon);
     stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     int result = 0;
     std::thread host;
     std::thread bridge;
-    std::thread updatePoller(pollUpdateStateLoop);
+    std::thread updatePoller;
+    if (!viewOnlyBackground) updatePoller = std::thread(pollUpdateStateLoop);
     if (serviceMode) bridge = std::thread(tv::runWgcTrayBridgeServer, std::cref(quitting));
     if (!serviceMode) {
         host = std::thread([&]{
@@ -417,7 +434,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
             if (!tv::serve(false, quitting, nullptr, nullptr, nullptr, &err, viewOnlyMode)) {
                 std::wstring text = tv::i18n::toWide(err);
                 OutputDebugStringW(text.c_str());
-                MessageBoxW(nullptr, text.c_str(), L"TailRemote", MB_ICONERROR);
+                if (!viewOnlyBackground) MessageBoxW(nullptr, text.c_str(), L"TailRemote", MB_ICONERROR);
                 result = 1;
             }
             PostMessageW(window,WM_CLOSE,0,0);
@@ -425,7 +442,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
         });
     }
     std::thread serviceStartup;
-    const bool openPanel = (arg != L"--tray");
+    const bool openPanel = (arg != L"--tray") && !viewOnlyBackground;
     if (serviceMode && (openPanel || managedService)) {
         serviceStartup = std::thread([openPanel, managedService, window] {
             const HRESULT hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);

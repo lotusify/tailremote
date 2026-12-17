@@ -1,4 +1,5 @@
 #include "RtcMedia.h"
+#include "ViewOnly.h"
 #include "../media/CapturePolicy.h"
 #include "../media/DesktopSync.h"
 #include <roapi.h>
@@ -19,9 +20,9 @@ VideoPipeline::VideoPipeline(Display display,
                              std::function<void(RECT)> onBoundsChanged,
                              std::function<void()> onFatalStop,
                              std::function<void(bool)> onCursorEmbedded,
-                             std::function<void(const char*)> onCursorShape)
+                             std::function<void(const char*)> onCursorShape, bool viewOnly)
     : targetBitrate_(std::max(300000, initialBitrate)) {
-    worker_ = std::jthread([this, display, stats = std::move(stats), codec, h264Profile, fitPolicy,
+    worker_ = std::jthread([this, display, stats = std::move(stats), codec, h264Profile, fitPolicy, viewOnly,
                             onPacket = std::move(onPacket),
                             onBoundsChanged = std::move(onBoundsChanged),
                             onFatalStop = std::move(onFatalStop),
@@ -68,7 +69,7 @@ VideoPipeline::VideoPipeline(Display display,
             }
         } exitNotifier{this};
 
-        enum class ThreadExit { Stop, DesktopSwitch, AttachBusy, Fatal };
+        enum class ThreadExit { Stop, DesktopSwitch, AttachBusy, WaitingForUserDesktop, Fatal };
 
         auto waitForStop = [&](int ms) {
             std::unique_lock lk(switchMutex_);
@@ -78,9 +79,13 @@ VideoPipeline::VideoPipeline(Display display,
         };
 
         auto runCaptureSession = [&](HDESK& assignedDesk, bool refreshOnStart) -> ThreadExit {
-            DesktopSyncState sync = syncThreadInputDesktopDetailed(&assignedDesk);
+            DesktopSyncState sync = viewOnly ? checkThreadInputDesktop()
+                                                : syncThreadInputDesktopDetailed(&assignedDesk);
+            if (!view_only::allowsCaptureDesktop(viewOnly, sync.attachedToInput, sync.isSecure)) {
+                return ThreadExit::WaitingForUserDesktop;
+            }
             for (int attempt = 0;
-                 attempt < 3 && !sync.attachedToInput &&
+                 !viewOnly && attempt < 3 && !sync.attachedToInput &&
                  shouldRetryFreshThreadDesktopAttach(sync.lastError) && !stop.stop_requested();
                  ++attempt) {
                 waitForStop(25);
@@ -153,7 +158,7 @@ VideoPipeline::VideoPipeline(Display display,
                     const int initRate = std::max(300000, targetBitrate_.load(std::memory_order_relaxed));
                     const auto targetSize = targetSizeFor(*pendingSwitch, initFps);
                     std::string switchErr;
-                    desktop = Desktop::create(*pendingSwitch, &switchErr, targetSize.width, targetSize.height);
+                    desktop = Desktop::create(*pendingSwitch, &switchErr, targetSize.width, targetSize.height, viewOnly);
                     if (desktop) {
                         encoder = desktop->texture()
                             ? selectEncoder(desktop->texture(), pendingSwitch->vendor, codec,
@@ -213,7 +218,7 @@ VideoPipeline::VideoPipeline(Display display,
                 } else {
                     const int initFps = std::max(1, stats->captureFps.load(std::memory_order_relaxed));
                     const auto targetSize = targetSizeFor(currentDisplay, initFps);
-                    desktop = Desktop::create(currentDisplay, &iterErr, targetSize.width, targetSize.height);
+                    desktop = Desktop::create(currentDisplay, &iterErr, targetSize.width, targetSize.height, viewOnly);
                     if (!desktop) {
                         iterFailed = true;
                     } else {
@@ -299,7 +304,7 @@ VideoPipeline::VideoPipeline(Display display,
                             if (onCursorShape) onCursorShape(shape);
                         }
                         if (res == CaptureResult::DesktopSwitch) {
-                            return ThreadExit::DesktopSwitch;
+                            return viewOnly ? ThreadExit::WaitingForUserDesktop : ThreadExit::DesktopSwitch;
                         }
                         if (res == CaptureResult::Error) {
                             iterFailed = true;
@@ -382,6 +387,10 @@ VideoPipeline::VideoPipeline(Display display,
                                 const uint32_t rtpTs90k = static_cast<uint32_t>((static_cast<uint64_t>(pacedTsUs) * 90ULL) / 1000ULL);
                                 const bool isStaticSettle = !changed && !key;
                                 auto onEncoded = [&](const EncodedPacket& p) {
+                                    if (viewOnly) {
+                                        const auto active = checkThreadInputDesktop();
+                                        if (!view_only::allowsCaptureDesktop(true, active.attachedToInput, active.isSecure)) return;
+                                    }
                                     if (onPacket) onPacket(p, static_cast<uint32_t>(p.pts));
                                     std::lock_guard lock(stats->mutex);
                                     stats->targetBitrate = appliedBitrate;
@@ -500,6 +509,14 @@ VideoPipeline::VideoPipeline(Display display,
                 stats->forceKeyFrame.store(true, std::memory_order_release);
                 backoffMs = desktopRespawnBackoffMs(++consecutiveDesktopSwitches);
                 if (consecutiveDesktopSwitches > 5) ++consecutiveErrors;
+            } else if (exitReason == ThreadExit::WaitingForUserDesktop) {
+                {
+                    std::lock_guard lock(stats->mutex);
+                    stats->error = "View only: capture paused until the Windows desktop is unlocked.";
+                }
+                respawnedForDesktop = true;
+                stats->forceKeyFrame.store(true, std::memory_order_release);
+                backoffMs = 500;
             } else if (exitReason == ThreadExit::AttachBusy) {
                 ++consecutiveErrors;
                 backoffMs = 150;

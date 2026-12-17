@@ -4,6 +4,7 @@
 using tv::view_only::allowsApi;
 using tv::view_only::allowsConnectWake;
 using tv::view_only::allowsData;
+using tv::view_only::allowsCaptureDesktop;
 
 static_assert(allowsApi("GET", "/", false));
 static_assert(allowsApi("GET", "/api/status", false));
@@ -45,5 +46,10 @@ static_assert(!allowsData(std::string_view("\x01", 1)));
 static_assert(!allowsConnectWake(false, true));  // No SendInput nudge when a viewer connects.
 static_assert(allowsConnectWake(false, false));  // Existing Control behavior stays unchanged.
 static_assert(!allowsConnectWake(true, false));  // HTTP fixture never wakes the test runner.
+
+static_assert(allowsCaptureDesktop(true, true, false));
+static_assert(!allowsCaptureDesktop(true, false, false));
+static_assert(!allowsCaptureDesktop(true, true, true));
+static_assert(allowsCaptureDesktop(false, true, true)); // Retain Control behavior.
 
 int main() {}

@@ -45,7 +45,7 @@ enum class CaptureResult { Timeout, Frame, Recreate, DesktopSwitch, Error };
 class Desktop {
 public:
     static std::unique_ptr<Desktop> create(const Display& display, std::string* err = nullptr,
-                                           int targetWidth = 0, int targetHeight = 0);
+                                           int targetWidth = 0, int targetHeight = 0, bool defaultDesktopOnly = false);
     ~Desktop();
     // Acquires and converts on the same D3D11 device.
     CaptureResult captureFrame(unsigned timeout, bool showCursor = false, std::string* err = nullptr);
@@ -72,7 +72,7 @@ private:
     static float querySdrWhiteScale(const std::wstring& gdiDeviceName);
     static bool queryLiveOutputHdr(LUID adapterLuid, const std::wstring& deviceName,
                                    IDXGIOutput1* fallbackOutput, bool currentHdr);
-    static bool isSecureDesktopActive();
+    bool isSecureDesktopActive() const;
     bool init(const Display& display, std::string* err, int targetWidth, int targetHeight);
     bool openBridge(bool showCursor);
     ULONGLONG firstWgcFrameBy_{};
@@ -103,6 +103,7 @@ private:
     std::wstring displayName_;
     LUID adapterLuid_{};
     bool monitorCapture_ = false;
+    bool defaultDesktopOnly_ = false;
     bool usingFallbackAdapter_ = false;
     bool gdiSecureFallback_ = false;
     bool softwareGdiFallback_ = false;

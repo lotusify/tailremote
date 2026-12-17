@@ -6,6 +6,7 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <winhttp.h>
+#include <algorithm>
 #include <charconv>
 #include <cstdio>
 
@@ -97,6 +98,8 @@ void printHelp() {
         "  tailremote                         Open the TailRemote desktop window\n"
         "  tailremote start [--headless]      Launch host in background and wait until ready\n"
         "  tailremote stop                    Stop the running TailRemote host\n"
+        "  tailremote start --view-only       Start View only without opening a desktop window\n"
+        "  tailremote stop --view-only        Stop only the View-only host (not a Windows service)\n"
         "  tailremote status                  Show host status, URL, displays, and online peers\n"
         "  tailremote url                     Print this device's HTTPS remote desktop URL\n"
         "  tailremote update                  Check for updates and install if available\n"
@@ -462,8 +465,17 @@ int runCli(const std::vector<std::string>& args, bool attachConsole) {
         printHelp();
         return 0;
     }
-    if (cmd == "start") return cli::runStart();
-    if (cmd == "stop") return cli::runStop();
+    if (cmd == "start" || cmd == "stop") {
+        const auto count = std::count(args.begin() + 2, args.end(), "--view-only");
+        if (count) {
+            if (count != 1 || (args.size() != 3 &&
+               (cmd != "start" || args.size() != 4 || std::count(args.begin() + 2, args.end(), "--headless") != 1))) {
+                return fail("Usage: tailremote start --view-only [--headless] | stop --view-only");
+            }
+            return cmd == "start" ? cli::runStartViewOnly() : cli::runStopViewOnly();
+        }
+        return cmd == "start" ? cli::runStart() : cli::runStop();
+    }
     if (cmd == "url") return runUrl();
     if (cmd == "status") return cli::runStatus();
     if (cmd == "update") return runUpdate();

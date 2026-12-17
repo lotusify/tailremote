@@ -2,6 +2,7 @@
 #include "Service.h"
 #include "Tailnet.h"
 #include "WinFs.h"
+#include "ViewOnly.h"
 #include <windows.h>
 #include <shellapi.h>
 #include <cstdio>
@@ -9,7 +10,7 @@
 namespace tv::cli {
 namespace {
 
-bool launchAppDetached(const wchar_t* arg) {
+bool launchAppDetached(const wchar_t* arg, HANDLE* process = nullptr) {
     auto dir = executableDirectory();
     auto exe = fs::join(dir, L"TailRemote.exe");
     if (!fs::exists(exe)) return false;
@@ -28,7 +29,8 @@ bool launchAppDetached(const wchar_t* arg) {
         return false;
     }
     CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
+    if (process) *process = pi.hProcess;
+    else CloseHandle(pi.hProcess);
     return true;
 }
 
@@ -143,6 +145,64 @@ int runStart() {
     }
     if (lastStatus) return emitStatus(*lastStatus, false);
     return fail("Timed out waiting for TailRemote host on 127.0.0.1:17581.");
+}
+
+int runStartViewOnly() {
+    if (auto status = fetchStatus()) {
+        if (!status->root().boolean("viewOnly", false)) {
+            return fail("TailRemote Control is already running. Quit it before starting View only.");
+        }
+        return emitStatus(*status, false);
+    }
+    HANDLE launched = nullptr;
+    if (!launchAppDetached(L"--view-only --headless", &launched)) {
+        return fail("Could not launch TailRemote View only from this folder.");
+    }
+    struct CloseProcess { HANDLE h; ~CloseProcess() { CloseHandle(h); } } close{launched};
+    std::optional<JsonDoc> lastStatus;
+    const ULONGLONG deadline = GetTickCount64() + 15000;
+    while (GetTickCount64() < deadline) {
+        if (WaitForSingleObject(launched, 0) == WAIT_OBJECT_0) {
+            return fail("View-only host exited. Confirm the signed-in Windows session, and that no other TailRemote host or service is running.");
+        }
+        if (auto status = fetchStatus()) {
+            const auto row = status->root();
+            if (!row.boolean("viewOnly", false)) {
+                return fail("Existing TailRemote host is in Control mode; no View-only host was selected.");
+            }
+            const auto direct = row["direct"];
+            const bool ready = !row.str("url").empty() || direct.boolean("listening", false)
+                || !row.str("networkError").empty();
+            lastStatus = std::move(status);
+            if (ready) return emitStatus(*lastStatus, false);
+        }
+        Sleep(250);
+    }
+    if (lastStatus) return emitStatus(*lastStatus, false);
+    return fail("Timed out waiting for View-only status. Check `tailremote status`; do not switch to Control to retry.");
+}
+
+int runStopViewOnly() {
+    const HWND wnd = FindWindowW(L"TailRemoteHost", view_only::kHostWindowTitle);
+    if (!wnd) {
+        std::fputs("No View-only host is running. Control and any service were left alone.\n", stdout);
+        return 0;
+    }
+    DWORD pid = 0;
+    GetWindowThreadProcessId(wnd, &pid);
+    HANDLE proc = pid ? OpenProcess(SYNCHRONIZE, FALSE, pid) : nullptr;
+    const bool posted = PostMessageW(wnd, WM_CLOSE, 0, 0) != FALSE;
+    bool stopped = false;
+    if (proc) {
+        stopped = WaitForSingleObject(proc, 6000) == WAIT_OBJECT_0;
+        CloseHandle(proc);
+    } else {
+        for (int i = 0; posted && i < 60 && IsWindow(wnd); ++i) Sleep(100);
+        stopped = !IsWindow(wnd);
+    }
+    if (!stopped) return fail("View-only shutdown was not confirmed.");
+    std::fputs("Stopped TailRemote View only.\n", stdout);
+    return 0;
 }
 
 int runStop() {

@@ -26,6 +26,32 @@ Control mode's connect-time mouse nudge. Open the host before starting
 focus-sensitive software as a separate precaution; a viewer attaching does
 not need to click or focus any host window.
 
+## Run without a panel, tray icon, or Computer Use
+
+From PowerShell or a terminal **in the signed-in Windows user session**, after
+quitting the old TailRemote host:
+
+```powershell
+.	ailremote.com start --view-only
+.	ailremote.com direct on
+.	ailremote.com status
+# When you're done:
+.	ailremote.com stop --view-only
+```
+
+Use a private LAN viewing URL from `direct on` or `status` on the phone.
+Use `.	ailremote.com url` instead for the private Tailscale link if configured.
+The Direct URL contains the viewer passcode; don't post it publicly. Tailscale
+and Direct settings still belong to the existing TailRemote profile.
+
+This launches only the View-only host, not a panel or Windows service. It
+uses an existing physical monitor, so it is not a way to stream a monitorless
+PC or to remotely unlock Windows. Video pauses on lock screen or secure
+desktop, and can resume once the normal desktop is available again.
+`stop --view-only` does not stop Control mode or a Remote Unlock service.
+Windows might require the owner to allow the binary on the private network
+on its first LAN setup; keep Public unchecked.
+
 ## Build
 
 The official `.github/workflows/build-windows.yml` already has a

@@ -2,6 +2,12 @@
 #include <string_view>
 
 namespace tv::view_only {
+inline constexpr wchar_t kHostWindowTitle[] = L"TailRemote.ViewOnly";
+
+constexpr bool allowsCaptureDesktop(bool viewOnly, bool attached, bool secure) {
+    return !viewOnly || (attached && !secure);
+}
+
 // Viewers may negotiate and tune a media session, not manipulate the host.
 // Keep the API allowlist shared by the tailnet and authenticated LAN listeners.
 constexpr bool allowsApi(std::string_view method, std::string_view path, bool hostLocal) {
