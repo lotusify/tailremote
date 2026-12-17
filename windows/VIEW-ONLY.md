@@ -32,15 +32,15 @@ From PowerShell or a terminal **in the signed-in Windows user session**, after
 quitting the old TailRemote host:
 
 ```powershell
-.	ailremote.com start --view-only
-.	ailremote.com direct on
-.	ailremote.com status
+.\tailremote.com start --view-only
+.\tailremote.com direct on
+.\tailremote.com status
 # When you're done:
-.	ailremote.com stop --view-only
+.\tailremote.com stop --view-only
 ```
 
 Use a private LAN viewing URL from `direct on` or `status` on the phone.
-Use `.	ailremote.com url` instead for the private Tailscale link if configured.
+Use `.\tailremote.com url` instead for the private Tailscale link if configured.
 The Direct URL contains the viewer passcode; don't post it publicly. Tailscale
 and Direct settings still belong to the existing TailRemote profile.
 
