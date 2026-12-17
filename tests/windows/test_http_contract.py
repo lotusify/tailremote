@@ -71,7 +71,8 @@ def unused_port():
     with socket.socket() as s:
         s.bind(('127.0.0.1', 0)); return s.getsockname()[1]
 
-class HTTPContract(unittest.TestCase):
+class HostFixture(unittest.TestCase):
+    host_args = ()
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix='tailremote-http-')
         self.root = Path(self.tmp.name); self.web = self.root / 'Web'; self.web.mkdir()
@@ -82,7 +83,7 @@ class HTTPContract(unittest.TestCase):
         for name in ['app.js', 'style.css', 'image.webp', 'icon.png', 'icon.svg', 'app.webmanifest']:
             (self.web / name).write_bytes(('fixture:' + name).encode())
         self.log = open(self.root / 'host.log', 'w')
-        self.proc = subprocess.Popen([str(EXE), str(self.web), str(self.files)], stdin=subprocess.PIPE,
+        self.proc = subprocess.Popen([str(EXE), str(self.web), str(self.files), *self.host_args], stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, stderr=self.log, text=True)
         self.addCleanup(self.stop_host)
         ready = queue.Queue()
@@ -143,6 +144,7 @@ class HTTPContract(unittest.TestCase):
         r = self.request('/api/files/upload', 'POST', h, body, **kw)
         self.assertEqual(r[0], 200, r)
         return json.loads(r[2])
+class HTTPContract(HostFixture):
     def test_fragmented_headers_sequential_keepalive(self):
         with Wire(self.port) as c:
             for b in self.header(): c.send(bytes([b]))
@@ -408,5 +410,36 @@ class HTTPContract(unittest.TestCase):
             else:
                 b=payload(128*1024+i); self.upload(f'concurrent-{i}.bin',b); self.assertEqual((self.files/f'concurrent-{i}.bin').read_bytes(),b)
         with concurrent.futures.ThreadPoolExecutor(max_workers=20) as pool: list(pool.map(run,range(20)))
+
+class ViewOnlyContract(HostFixture):
+    host_args = ('--view-only',)
+
+    def test_host_gates_controls_on_both_listeners(self):
+        port, token = self.enable()
+        for target, headers in (
+            (self.port, {'Origin': self.origin}),
+            (port, {'Origin': f'http://127.0.0.1:{port}', 'Cookie': f'tr_direct={token}'}),
+        ):
+            with self.subTest(port=target):
+                status, _, body = self.request('/api/status', headers=headers, port=target)
+                self.assertEqual(status, 200)
+                caps = json.loads(body)
+                self.assertTrue(caps['viewOnly'])
+                for key in ('accessibility', 'remoteUnlock', 'displayModes', 'virtualDisplays'):
+                    self.assertFalse(caps[key], key)
+                for method, route in (
+                    ('GET', '/api/clipboard'), ('POST', '/api/clipboard'),
+                    ('GET', '/api/drop-target'), ('POST', '/api/drop-target'),
+                    ('POST', '/api/files/upload'), ('GET', '/api/files/download'),
+                    ('POST', '/api/displays'), ('POST', '/api/displays/display-1/mode'),
+                    ('DELETE', '/api/displays/virtual'), ('POST', '/api/wake'),
+                    ('POST', '/api/control-state'), ('POST', '/api/update/install'),
+                ):
+                    status, _, body = self.request(route, method, headers=headers, port=target)
+                    self.assertEqual(status, 403, (route, body))
+                    self.assertIn(b'view-only', body, route)
+                # Invalid test offer reaches the normal streaming path (400, not policy 403).
+                self.assertEqual(self.request('/api/offer', 'POST', headers=headers, body=b'{}', port=target)[0], 400)
+
 
 if __name__ == '__main__': unittest.main(verbosity=2)

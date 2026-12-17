@@ -496,6 +496,7 @@ void activate(int id) {
     }
     switch (id) {
     case RemoteUnlock: {
+        if (model.viewOnly) return;
         bool enable = !model.remoteUnlock;
         serviceBusy = true;
         render();

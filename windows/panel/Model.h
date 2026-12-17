@@ -30,6 +30,7 @@ struct Snapshot {
     std::wstring name, networkError, url;
     int displays = 0, connections = 0;
     bool reachable = false, login = false, remoteUnlock = false, writeFailed = false;
+    bool viewOnly = false;
     bool hasVirtualDisplay = false, vddDriverInstalled = false;
     std::string virtualDisplayId;
     bool directEnabled = false;
@@ -124,8 +125,10 @@ inline tv::JsonDoc request(HINTERNET connection, const wchar_t *path, std::strin
     if (!doc) return fail("invalid response");
     return doc;
 }
+inline bool panelStartedViewOnly = false;
 inline Snapshot fetch(std::optional<bool> setting) {
     Snapshot s;
+    s.viewOnly = panelStartedViewOnly;
     s.writeFailed = setting.has_value();
     s.remoteUnlock = serviceInstalled();
     Internet http(WinHttpOpen(L"TailRemote", WINHTTP_ACCESS_TYPE_NO_PROXY, nullptr, nullptr, 0),
@@ -167,6 +170,7 @@ inline Snapshot fetch(std::optional<bool> setting) {
         if (!pid.empty()) s.controllingPeerIds.push_back(std::move(pid));
     });
     s.login = status.boolean("launchAtLogin", false);
+    s.viewOnly = panelStartedViewOnly || status.boolean("viewOnly", false);
     s.remoteUnlock = status.boolean("remoteUnlock", s.remoteUnlock);
     if (auto d = status["direct"]; d.isObject()) {
         s.directEnabled = d.boolean("enabled", false);

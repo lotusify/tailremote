@@ -98,7 +98,7 @@ async function collectDroppedItems(entries, fallbackFiles) {
   return { items, topLevelNames };
 }
 
-export function installTransfer({ stage, zoom, getCurrent, getDisplay, getHostName, restoreStageFocus }) {
+export function installTransfer({ stage, zoom, getCurrent, getDisplay, getHostName, restoreStageFocus, isViewOnly = () => false }) {
   let toastTimer = null;
   let toastHideTimer = null;
   let stageInteractionSeq = 0;
@@ -488,6 +488,7 @@ export function installTransfer({ stage, zoom, getCurrent, getDisplay, getHostNa
   }
 
   window.addEventListener('dragenter', (e) => {
+    if (isViewOnly() && hasFiles(e)) { e.preventDefault(); return; }
     if (!hasFiles(e) || !getCurrent()) return;
     e.preventDefault();
     dragDepth++;
@@ -499,6 +500,7 @@ export function installTransfer({ stage, zoom, getCurrent, getDisplay, getHostNa
     scheduleDropProbe(e.clientX, e.clientY);
   });
   window.addEventListener('dragover', (e) => {
+    if (isViewOnly() && hasFiles(e)) { e.preventDefault(); return; }
     if (!hasFiles(e) || !getCurrent()) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
@@ -553,6 +555,7 @@ export function installTransfer({ stage, zoom, getCurrent, getDisplay, getHostNa
   }
 
   window.addEventListener('drop', async (e) => {
+    if (isViewOnly() && hasFiles(e)) { e.preventDefault(); return; }
     if (!hasFiles(e) || !getCurrent()) return;
     e.preventDefault();
     // Synchronously snapshot DataTransfer entries/files and drop coordinates before any await.

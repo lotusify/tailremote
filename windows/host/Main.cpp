@@ -27,6 +27,7 @@ int runInstaller(HINSTANCE instance, int show);
 
 namespace {
 std::atomic_bool quitting = false;
+bool viewOnlyMode = false;
 HANDLE stopEvent = nullptr;
 NOTIFYICONDATAW icon{sizeof(icon)};
 constexpr UINT tray = WM_APP + 1;
@@ -183,6 +184,12 @@ HANDLE acquireTrayMutexWithHandoff(bool serviceMode, bool managedService, bool o
     HANDLE traySingle = CreateMutexW(nullptr, FALSE, L"Local\\TailRemote.Tray");
     if (!traySingle) return nullptr;
     if (GetLastError() != ERROR_ALREADY_EXISTS) return traySingle;
+    if (viewOnlyMode) {
+        CloseHandle(traySingle);
+        MessageBoxW(nullptr, L"Quit the existing TailRemote tray before starting View only.",
+                    L"TailRemote: View only", MB_ICONWARNING);
+        return nullptr;
+    }
 
     // Wait for an existing Local\TailRemote.Tray mutex to clear during mode transitions.
     bool shouldReplace = !serviceMode;
@@ -229,7 +236,7 @@ HANDLE acquireTrayMutexWithHandoff(bool serviceMode, bool managedService, bool o
 
 void panel(const wchar_t* params) {
     auto app = tv::fs::join(tv::executableDirectory(), L"TailRemote.exe");
-    std::wstring fullParams = L"--panel";
+    std::wstring fullParams = viewOnlyMode ? L"--panel --view-only" : L"--panel";
     if (params && *params) {
         fullParams += L" ";
         fullParams += params;
@@ -265,7 +272,7 @@ LRESULT CALLBACK messages(HWND window, UINT msg, WPARAM w, LPARAM l) {
         std::wstring updateLabel = trayUpdateLabel(lang, cachedUpdate);
         HMENU menu = CreatePopupMenu();
         AppendMenuW(menu, MF_STRING, 1, tv::i18n::tr(lang, tv::i18n::Key::TrayOpen).c_str());
-        if (!updateLabel.empty()) {
+        if (!viewOnlyMode && !updateLabel.empty()) {
             AppendMenuW(menu, MF_STRING, 3, updateLabel.c_str());
         }
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -274,7 +281,7 @@ LRESULT CALLBACK messages(HWND window, UINT msg, WPARAM w, LPARAM l) {
         auto choice = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, window, nullptr);
         DestroyMenu(menu);
         if (choice == 1) panel();
-        if (choice == 3) panel(L"--check-updates");
+        if (choice == 3 && !viewOnlyMode) panel(L"--check-updates");
         if (choice == 2 && IsWindow(window)) DestroyWindow(window);
         return 0;
     }
@@ -349,24 +356,39 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
         return result;
     }
 
-    const bool managedService = tv::serviceManaged();
-    const bool serviceMode = managedService || isServiceHostRunning();
+    viewOnlyMode = cliArgs.size() >= 2 && cliArgs[1] == "--view-only";
+    if (viewOnlyMode && cliArgs.size() != 2) {
+        MessageBoxW(nullptr, L"Start the portable host with TailRemote.exe --view-only.",
+                    L"TailRemote: View only", MB_ICONWARNING);
+        return 1;
+    }
+    const bool serviceRunning = isServiceHostRunning();
+    if (viewOnlyMode && serviceRunning) {
+        MessageBoxW(nullptr, L"Quit the existing TailRemote host and stop its Remote Unlock service before starting View only.",
+                    L"TailRemote: View only", MB_ICONWARNING);
+        return 1;
+    }
+    const bool managedService = !viewOnlyMode && tv::serviceManaged();
+    const bool serviceMode = managedService || serviceRunning;
     HANDLE hostSingle = nullptr;
     if (!serviceMode) {
         hostSingle = CreateMutexW(nullptr, FALSE, L"Local\\TailRemote.Host");
         if (!hostSingle) return 1;
         if (GetLastError() == ERROR_ALREADY_EXISTS) {
-            if (arg != L"--tray") panel();
+            if (viewOnlyMode) {
+                MessageBoxW(nullptr, L"Quit the existing TailRemote host before starting View only.",
+                            L"TailRemote: View only", MB_ICONWARNING);
+            } else if (arg != L"--tray") panel();
             CloseHandle(hostSingle);
-            return 0;
+            return viewOnlyMode ? 1 : 0;
         }
     }
     HANDLE traySingle = acquireTrayMutexWithHandoff(serviceMode, managedService, arg != L"--tray");
     if (!traySingle) {
         if (hostSingle) CloseHandle(hostSingle);
-        return 0;
+        return viewOnlyMode ? 1 : 0;
     }
-    tv::ensureDefaultLaunchAtLogin();
+    if (!viewOnlyMode) tv::ensureDefaultLaunchAtLogin();
 
     taskbarCreatedMsg = RegisterWindowMessageW(L"TaskbarCreated");
     WNDCLASSW wc{};
@@ -380,7 +402,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
     }
     icon.hWnd = window; icon.uID = 1; icon.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     icon.uCallbackMessage = tray; icon.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(101));
-    wcscpy_s(icon.szTip,L"TailRemote");
+    wcscpy_s(icon.szTip, viewOnlyMode ? L"TailRemote: View only" : L"TailRemote");
     Shell_NotifyIconW(NIM_ADD, &icon);
     stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     int result = 0;
@@ -392,7 +414,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
         host = std::thread([&]{
             RoInitialize(RO_INIT_MULTITHREADED);
             std::string err;
-            if (!tv::serve(false, quitting, nullptr, nullptr, nullptr, &err)) {
+            if (!tv::serve(false, quitting, nullptr, nullptr, nullptr, &err, viewOnlyMode)) {
                 std::wstring text = tv::i18n::toWide(err);
                 OutputDebugStringW(text.c_str());
                 MessageBoxW(nullptr, text.c_str(), L"TailRemote", MB_ICONERROR);

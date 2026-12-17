@@ -490,12 +490,13 @@ void render(bool forceLayout) {
     c.dirActive = dirActive;
 
     const bool online = tsActive || dirActive;
-    const std::wstring nextState = !hasFetched         ? T(tv::i18n::Key::StatusStarting)
+    std::wstring nextState = !hasFetched         ? T(tv::i18n::Key::StatusStarting)
                                    : !online           ? T(tv::i18n::Key::StatusOffline)
                                    : !model.displays   ? T(tv::i18n::Key::StatusNoDisplay)
                                    : model.connections ? tv::i18n::format(T(tv::i18n::Key::StatusConnectedFmt), L"{n}",
                                                                           std::to_wstring(model.connections))
                                                        : T(tv::i18n::Key::StatusReady);
+    if (model.viewOnly) nextState = L"View only";
     if (controls[StatusLabel].text != nextState) {
         set(StatusLabel, nextState);
         needLayout = true;
@@ -559,8 +560,10 @@ void render(bool forceLayout) {
         updateTooltipText(FooterVersion, footerTip);
     }
 
-    enableIfChanged(Login, model.reachable && !settingsBusy);
-    enableIfChanged(RemoteUnlock, !serviceBusy);
+    showIfChanged(Login, !model.viewOnly);
+    showIfChanged(RemoteUnlock, !model.viewOnly);
+    enableIfChanged(Login, model.reachable && !model.viewOnly && !settingsBusy);
+    enableIfChanged(RemoteUnlock, !model.viewOnly && !serviceBusy);
     if (!c.initialized || model.login != c.login) {
         c.login = model.login;
         invalidateControl(Login);

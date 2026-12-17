@@ -43,7 +43,7 @@ struct SessionDiag {
 
 class Session {
 public:
-    Session(Rtc&, Display, int fps, int maxBitrate, bool showCursor = false);
+    Session(Rtc&, Display, int fps, int maxBitrate, bool showCursor = false, bool viewOnly = false);
     ~Session();
     bool valid() const { return transport_ != nullptr; }
 
@@ -78,6 +78,7 @@ private:
     Rtc& rtc_;
     Display display_;
     Input input_;
+    const bool viewOnly_;
     tailrtc_t* transport_ = nullptr;
     tailrtc_video_codec_t negotiatedCodec_ = TAILRTC_CODEC_H264;
     CaptureFitPolicy fitPolicy_{};

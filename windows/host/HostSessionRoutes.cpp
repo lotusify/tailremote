@@ -1,5 +1,6 @@
 #include "transfer/DropTargetProbe.h"
 #include "HostInternal.h"
+#include "ViewOnly.h"
 #include "Service.h"
 #include "WinFs.h"
 #include <objbase.h>
@@ -61,7 +62,7 @@ RECT resolveDisplayBounds(const std::string& displayId) {
 }
 } // namespace
 
-void registerSessionRoutes(http::Server& srv, bool isDirect, const bool& test,
+void registerSessionRoutes(http::Server& srv, bool isDirect, const bool& test, bool viewOnly,
                            const std::function<bool(const Req&)>& local,
                            const std::function<std::vector<Display>()>& available,
                            std::mutex& mutex, Tailnet& net, Rtc& rtc, Transfer& transfer,
@@ -98,9 +99,9 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, const bool& test,
     };
     srv.Get("/api/control-state", control);
     srv.Post("/api/control-state", control);
-    srv.Post("/api/offer", [&, isDirect, ownerOf](const Req& r, Res& res){
+    srv.Post("/api/offer", [&, isDirect, ownerOf, viewOnly](const Req& r, Res& res){
         if (!isDirect && !test && local(r)) return replyError(res, "Open TailRemote from another tailnet device", 403);
-        if (!test) wakeDisplay();
+        if (view_only::allowsConnectWake(test, viewOnly)) wakeDisplay();
         auto offerDoc = parseBody(r.body);
         if (!offerDoc) return replyError(res, "Invalid JSON body", 400);
         auto offer = offerDoc.root();
@@ -140,7 +141,7 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, const bool& test,
             targetDisplay = *d;
         }
         // Construct Session outside `mutex`.
-        std::shared_ptr<Session> session = std::make_shared<Session>(rtc, targetDisplay, fps, cap, showCursor);
+        std::shared_ptr<Session> session = std::make_shared<Session>(rtc, targetDisplay, fps, cap, showCursor, viewOnly);
         if (!session->valid()) {
             return replyError(res, "TailRTC initialization failed", 400);
         }
@@ -172,7 +173,7 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, const bool& test,
             }
             return replyError(res, msg, 400);
         };
-        if (!isDirect && !test && reverseActive(dns, offer.boolean("switchDirection",false))) {
+        if (!isDirect && !test && !viewOnly && reverseActive(dns, offer.boolean("switchDirection",false))) {
             std::lock_guard lock(mutex);
             sessions.erase(key);
             auto doc = MutJsonDoc::object();

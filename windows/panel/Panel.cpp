@@ -439,7 +439,8 @@ using namespace panel_ui;
 
 namespace tv {
 int runPanel(HINSTANCE instance, std::wstring_view argStr, int show) {
-    if (argStr.find(L"--check-updates-silent") != std::wstring_view::npos)
+    if (argStr == L"--panel --view-only") model.viewOnly = panel::panelStartedViewOnly = true;
+    else if (argStr.find(L"--check-updates-silent") != std::wstring_view::npos)
         startupSilentCheck = true;
     else if (argStr.find(L"--check-updates") != std::wstring_view::npos)
         startupManualCheck = true;

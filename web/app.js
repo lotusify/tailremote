@@ -98,6 +98,7 @@ function startViewer() {
   let selectionGeneration = 0;
 
   const getHost = () => host;
+  const isViewOnly = () => host?.viewOnly === true;
   const getDisplay = () => display;
   const syncCursorBaked = () => {
     stage.classList.toggle('cursor-baked', !touchViewer && Boolean(display?.cursorBaked));
@@ -331,6 +332,7 @@ function startViewer() {
       const status = await api('/api/status');
       if (!isSelectionCurrent(generation)) return;
       host = status;
+      document.body.classList.toggle('view-only-host', isViewOnly());
       if (completedUpdateVersion && status.update?.current !== completedUpdateVersion) {
         clearCompletedUpdateVersion();
       }
@@ -376,7 +378,7 @@ function startViewer() {
     if (!isSelectionCurrent(generation)) return;
     await viewerHzReady;
     if (!isSelectionCurrent(generation)) return;
-    if (next.isVirtual && matchViewer && !phoneViewer) {
+    if (next.isVirtual && matchViewer && !phoneViewer && !isViewOnly()) {
       const isWin = host.platform === 'windows';
       const target = viewerMatchTarget(host.platform);
       const curW = isWin ? (next.pixelWidth || next.width) : next.width;
@@ -602,6 +604,7 @@ function startViewer() {
     getCurrent,
     getDisplay,
     getHostName: () => host?.name || 'host',
+    isViewOnly,
     restoreStageFocus,
   });
   input = installInput({
@@ -614,8 +617,8 @@ function startViewer() {
     getHost,
     send: (data) => current?.sendInput(data) ?? false,
     cancelPending: () => current?.sendInput.cancelPending?.(),
-    onBeforePaste: transfer.syncClipboardBeforePaste,
-    onRemoteClipboardAction: transfer.noteRemoteClipboardAction,
+    onBeforePaste: (...args) => !isViewOnly() && transfer.syncClipboardBeforePaste(...args),
+    onRemoteClipboardAction: (...args) => !isViewOnly() && transfer.noteRemoteClipboardAction(...args),
   });
   panels = installPanels({
     panel,

@@ -300,6 +300,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
 
   // Mouse events supply the OS multi-click count. Keep a drag active across the video edges.
   stage.addEventListener('mousedown', (event) => {
+    if (getHost?.()?.viewOnly) return;
     if (event.button === 3 || event.button === 4) event.preventDefault();
     const p = pointAt(event.clientX, event.clientY);
     if (!p || !buttonBits[event.button]) return;
@@ -309,6 +310,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     pointer('down', event.button, modifiers(event), event.detail);
   });
   window.addEventListener('mousemove', (event) => {
+    if (getHost?.()?.viewOnly) return;
     updateHudAvoidance(event.clientX, event.clientY);
     if (!state.buttons && !stage.contains(event.target)) return;
     const p = pointAt(event.clientX, event.clientY, Boolean(state.buttons));
@@ -318,6 +320,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   });
   document.addEventListener('mouseleave', () => clearHudAvoidance());
   window.addEventListener('mouseup', (event) => {
+    if (getHost?.()?.viewOnly) return;
     const bit = buttonBits[event.button];
     if (!bit || !(state.buttons & bit)) {
       if ((event.button === 3 || event.button === 4) && (event.target === stage || stage.contains(event.target))) {
@@ -332,7 +335,9 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   stage.addEventListener('auxclick', (event) => {
     if (event.button === 3 || event.button === 4) event.preventDefault();
   });
-  stage.addEventListener('contextmenu', (event) => event.preventDefault());
+  stage.addEventListener('contextmenu', (event) => {
+    if (!getHost?.()?.viewOnly) event.preventDefault();
+  });
   let pinch, pinchTimer;
   function changePinch(point, amount) {
     if (!pinch) send({ type: 'magnify', phase: 'begin', ...point, amount: 0 });
@@ -370,6 +375,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   stage.addEventListener(
     'wheel',
     (event) => {
+      if (getHost?.()?.viewOnly) return;
       if (event.defaultPrevented) return;
       if (event.ctrlKey) event.preventDefault();
       const p = pointAt(event.clientX, event.clientY);
@@ -421,6 +427,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     return matchesResolvedEntry(raw, event, resolvedCodes.get(raw));
   }
   function hardwareKey(event) {
+    if (getHost?.()?.viewOnly) return;
     const down = event.type === 'keydown';
     const raw = rawKeyCode(event);
     let code;

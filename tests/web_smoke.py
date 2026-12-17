@@ -617,6 +617,31 @@ def main() -> int:
             )
             race_hooks.pop("mode_reconnect_required", None)
 
+            status_state.update(viewOnly=True, accessibility=False, displayModes=False, virtualDisplays=False)
+            offers_before_view_only = len(offer_requests)
+            mode_requests.clear()
+            cdp.evaluate("document.getElementById('reconnect').click()", session_id)
+            wait_until(
+                lambda: len(offer_requests) > offers_before_view_only,
+                "View-only viewer did not connect to the same display",
+            )
+            view_only_ui = cdp.evaluate(
+                """(() => {
+                  const isHidden = (id) => getComputedStyle(document.getElementById(id)).display === 'none';
+                  const ev = new KeyboardEvent('keydown', {key: 'a', code: 'KeyA', bubbles: true, cancelable: true});
+                  document.getElementById('stage').dispatchEvent(ev);
+                  return {
+                    badge: !isHidden('viewOnlyBadge'),
+                    remoteControlsHidden: ['dockKeyboard', 'keyBar', 'mouseButton', 'dropDock'].every(isHidden),
+                    browserKeyUnclaimed: !ev.defaultPrevented,
+                    streamControlVisible: !isHidden('qualityButton'),
+                  };
+                })()""",
+                session_id,
+            )
+            if not view_only_ui or not all(view_only_ui.values()) or mode_requests:
+                raise RuntimeError(f"View-only controls regression: {view_only_ui!r}; mode={mode_requests!r}")
+
             time.sleep(0.15)
 
             with diag.lock:

@@ -35,6 +35,16 @@ textarea {
 [hidden] {
   display: none !important;
 }
+body:not(.view-only-host) #viewOnlyBadge,
+.view-only-host :is(#mouseButton,#dockKeyboard,#mouseDock,#keyBar,#softKeyboard,#touchCursor,#dropDock) {
+  display: none !important;
+}
+#viewOnlyBadge {
+  color: var(--accent-ink);
+  padding-inline: 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
 button,
 select,
 input,

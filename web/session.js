@@ -366,10 +366,10 @@ export function initSession({
       if (!window.RTCPeerConnection) throw new Error(t('conn.noWebRTC'));
       const pc = new RTCPeerConnection({ iceServers: [] });
       const channel = pc.createDataChannel('input');
-      const mouseChannel = pc.createDataChannel('mouse', { ordered: false, maxRetransmits: 0 });
+      const mouseChannel = host.viewOnly ? null : pc.createDataChannel('mouse', { ordered: false, maxRetransmits: 0 });
       const session = {
         pc,
-        sendInput: inputSender(channel, mouseChannel),
+        sendInput: host.viewOnly ? () => false : inputSender(channel, mouseChannel),
         sendRaw: (text) => {
           if (channel.readyState !== 'open') return false;
           channel.send(text);
@@ -424,7 +424,7 @@ export function initSession({
               setTouchCursorShape(nextCursor);
               return;
             }
-            await getTransfer().handleRemoteMessage(msg);
+            if (!host.viewOnly) await getTransfer().handleRemoteMessage(msg);
           } catch {
             // Ignore malformed control payload.
           }

@@ -31,9 +31,9 @@ JsonDoc parseBody(const std::string& text) {
 using namespace host_detail;
 
 bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const char* testOutput,
-           const HostTestOptions* options, std::string* errOut) {
+           const HostTestOptions* options, std::string* errOut, bool viewOnly) {
     if (!test) options = nullptr;
-    const bool physicalModes = !test || testOutput;
+    const bool physicalModes = !viewOnly && (!test || testOutput);
     int port = options ? options->port : (test ? 17582 : 17581);
     std::string localHost = "127.0.0.1:" + std::to_string(port);
     auto web = options && !options->webDirOverride.empty() ? options->webDirOverride : fs::join(executableDirectory(), L"Web");
@@ -127,7 +127,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
     std::optional<Clock::time_point> idleSince;
     bool restorePending=physicalModes;
     const std::function<bool(const Req&)> local = [&](const Req& r){ return r.get_header_value("Host") == localHost && !r.has_header("X-Forwarded-For"); };
-    registerTailnetAuth(server, test, port, local, mutex, net);
+    registerTailnetAuth(server, test, viewOnly, port, local, mutex, net);
     updater::RemoteManager updaterMgr;
     updaterMgr.setOnStateChanged([&](const updater::RemoteSnapshot& snap) {
         if (quitting) return;
@@ -144,7 +144,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
         for (const auto& s : targets) s->sendMessage(msg);
     });
     auto registerCommonRoutes = [&](http::Server& srv, bool isDirect) {
-        host_detail::registerCommonRoutes(srv, isDirect, test, physicalModes, web, local, available,
+        host_detail::registerCommonRoutes(srv, isDirect, test, viewOnly, physicalModes, web, local, available,
                                           mutex, net, rtc, transfer, updaterMgr, sessions, directCfg,
                                           directError, lastSessionError, lastSessionErrorAtMs,
                                           restorePending, idleSince);
@@ -192,7 +192,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
             directError = err;
             return false;
         }
-        registerDirectAuth(*srv, mutex, directCfg, authFailures);
+        registerDirectAuth(*srv, viewOnly, mutex, directCfg, authFailures);
         registerCommonRoutes(*srv, true);
 
         if (!test && !options) ensureFirewallRules();
@@ -248,7 +248,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
     registerCommonRoutes(server, false);
     server.Get("/api/peers", [&](const Req& r, Res& res){
         if (!local(r)) return replyError(res, "Local settings required", 403);
-        if (!test) updaterMgr.checkIfStale(resolvedLanguage(), skippedUpdateVersion());
+        if (!test && !viewOnly) updaterMgr.checkIfStale(resolvedLanguage(), skippedUpdateVersion());
         std::vector<TailnetPeer> peers;
         bool online = false;
         {std::lock_guard lock(mutex); online = !net.authority.empty(); peers = net.peers;}
@@ -453,8 +453,8 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
             if (hasSessions != powerActive) {
                 powerActive = hasSessions;
                 if (powerActive) {
-                    transfer.syncSequence();
-                    if (!test) updaterMgr.checkIfStale(resolvedLanguage(), skippedUpdateVersion());
+                    if (!viewOnly) transfer.syncSequence();
+                    if (!test && !viewOnly) updaterMgr.checkIfStale(resolvedLanguage(), skippedUpdateVersion());
                 }
                 SetThreadExecutionState(powerActive
                     ? (ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED)
@@ -480,10 +480,10 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                 rtc.ensureHevcSupported();
                 if (SUCCEEDED(hrCom)) CoUninitialize();
             }
-            if (!test && (ticks == 50 || ticks % 108000 == 0)) {
+            if (!test && !viewOnly && (ticks == 50 || ticks % 108000 == 0)) {
                 updaterMgr.checkAsync(resolvedLanguage(), skippedUpdateVersion());
             }
-            if (hasSessions && ticks % 2 == 0) {
+            if (!viewOnly && hasSessions && ticks % 2 == 0) {
                 if (auto event = transfer.pollClipboard()) {
                     std::vector<std::shared_ptr<Session>> targets;
                     {

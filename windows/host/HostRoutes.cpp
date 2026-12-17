@@ -163,7 +163,7 @@ void writeUpdateStatus(MutJsonVal out, const updater::RemoteSnapshot& s) {
     }
 }
 
-void registerCommonRoutes(http::Server& srv, bool isDirect, const bool& test,
+void registerCommonRoutes(http::Server& srv, bool isDirect, const bool& test, bool viewOnly,
                           const bool& physicalModes, const std::wstring& web,
                           const std::function<bool(const Req&)>& local,
                           const std::function<std::vector<Display>()>& available,
@@ -202,7 +202,7 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, const bool& test,
         }
         reply(res, doc);
     });
-    auto buildStatusDoc = [&, isDirect](const Req& r) {
+    auto buildStatusDoc = [&, isDirect, viewOnly](const Req& r) {
         auto doc = MutJsonDoc::object();
         auto payload = doc.root();
         const bool hostLocal = !isDirect && local(r);
@@ -213,7 +213,8 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, const bool& test,
                .set("deviceType", deviceType())
                .set("url", net.authority.empty() ? std::string() : "https://" + net.authority)
                .set("screenRecording", !outputs.empty())
-               .set("accessibility", true);
+               .set("accessibility", !viewOnly)
+               .set("viewOnly", viewOnly);
         auto codecs = payload.addArr("codecs");
         if (rtc.hevcSupported()) codecs.push("H265");
         codecs.push("H264");
@@ -234,7 +235,7 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, const bool& test,
         payload.set("connections", static_cast<uint64_t>(sessions.size()))
                .set("networkError", net.error)
                .set("launchAtLogin", launchAtLogin())
-               .set("remoteUnlock", serviceInstalled())
+               .set("remoteUnlock", !viewOnly && serviceInstalled())
                .set("displayModes", physicalModes)
                .set("virtualDisplays", physicalModes)
                .set("virtualDisplayDriverInstalled", vddState != vdd::DriverState::NotInstalled)
@@ -627,7 +628,7 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, const bool& test,
     });
     srv.Get("/api/displays/{id}/modes",displayModeRoute);
     srv.Post("/api/displays/{id}/mode",displayModeRoute);
-    registerSessionRoutes(srv, isDirect, test, local, available, mutex, net, rtc, transfer,
+    registerSessionRoutes(srv, isDirect, test, viewOnly, local, available, mutex, net, rtc, transfer,
                           sessions, directCfg, lastSessionError, lastSessionErrorAtMs, idleSince);
     srv.Get("/icon-180.png", [web](const Req&, Res& res){
         if (res.file(fs::join(web, L"icon-180.png"), "image/png")) return;

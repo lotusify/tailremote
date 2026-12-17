@@ -1,5 +1,6 @@
 #include <winsock2.h>
 #include "HostInternal.h"
+#include "ViewOnly.h"
 #include "WinFs.h"
 #include <iphlpapi.h>
 #include <tlhelp32.h>
@@ -236,9 +237,9 @@ DirectAuthResult attemptDirectTokenAuth(std::mutex& mutex, const DirectConfig& d
 }
 } // namespace
 
-void registerTailnetAuth(http::Server& server, const bool& test, const int& port,
+void registerTailnetAuth(http::Server& server, const bool& test, bool viewOnly, const int& port,
                          const std::function<bool(const Req&)>& local, std::mutex& mutex, const Tailnet& net) {
-    server.set_pre_routing_handler([&](const Req& r, Res& res) {
+    server.set_pre_routing_handler([&, viewOnly](const Req& r, Res& res) {
         bool hostLocal = local(r);
         auto host = r.get_header_value("Host");
         bool allowed = hostLocal;
@@ -263,6 +264,10 @@ void registerTailnetAuth(http::Server& server, const bool& test, const int& port
             replyError(res, "Private same-origin connection required", 403);
             return http::Server::HandlerResponse::Handled;
         }
+        if (viewOnly && !view_only::allowsApi(r.method, r.path, hostLocal)) {
+            replyError(res, "Unavailable in view-only mode.", 403);
+            return http::Server::HandlerResponse::Handled;
+        }
         if (!checkBodyLimit(r, res)) {
             return http::Server::HandlerResponse::Handled;
         }
@@ -270,9 +275,9 @@ void registerTailnetAuth(http::Server& server, const bool& test, const int& port
     });
 }
 
-void registerDirectAuth(http::Server& srv, std::mutex& mutex, const DirectConfig& directCfg,
+void registerDirectAuth(http::Server& srv, bool viewOnly, std::mutex& mutex, const DirectConfig& directCfg,
                         AuthFailures& authFailures) {
-    srv.set_pre_routing_handler([&](const Req& r, Res& res) {
+    srv.set_pre_routing_handler([&, viewOnly](const Req& r, Res& res) {
         DirectConfig cfgCopy;
         {
             std::lock_guard lock(mutex);
@@ -394,6 +399,10 @@ void registerDirectAuth(http::Server& srv, std::mutex& mutex, const DirectConfig
         if (r.path.starts_with("/api/")) {
             if (!cookieAuth) {
                 replyAuthError(res, "Authentication required.", 401);
+                return http::Server::HandlerResponse::Handled;
+            }
+            if (viewOnly && !view_only::allowsApi(r.method, r.path, false)) {
+                replyError(res, "Unavailable in view-only mode.", 403);
                 return http::Server::HandlerResponse::Handled;
             }
             if (r.method != "GET" && r.method != "HEAD") {

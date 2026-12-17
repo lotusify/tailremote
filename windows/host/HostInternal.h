@@ -29,19 +29,19 @@ JsonDoc parseBody(const std::string& text);
 std::string peerIP(const Req& req);
 std::string directPeerIP(const Req& req);
 bool isDirectCookieValid(const Req& req, const std::string& token);
-void registerTailnetAuth(http::Server& server, const bool& test, const int& port,
+void registerTailnetAuth(http::Server& server, const bool& test, bool viewOnly, const int& port,
                          const std::function<bool(const Req&)>& local, std::mutex& mutex, const Tailnet& net);
-void registerDirectAuth(http::Server& srv, std::mutex& mutex, const DirectConfig& directCfg,
+void registerDirectAuth(http::Server& srv, bool viewOnly, std::mutex& mutex, const DirectConfig& directCfg,
                         AuthFailures& authFailures);
 void expireAuthFailures(std::mutex& mutex, AuthFailures& authFailures);
-void registerSessionRoutes(http::Server& srv, bool isDirect, const bool& test,
+void registerSessionRoutes(http::Server& srv, bool isDirect, const bool& test, bool viewOnly,
                            const std::function<bool(const Req&)>& local,
                            const std::function<std::vector<Display>()>& available,
                            std::mutex& mutex, Tailnet& net, Rtc& rtc, Transfer& transfer,
                            SessionMap& sessions, DirectConfig& directCfg,
                            std::string& lastSessionError, uint64_t& lastSessionErrorAtMs,
                            std::optional<std::chrono::steady_clock::time_point>& idleSince);
-void registerCommonRoutes(http::Server& srv, bool isDirect, const bool& test,
+void registerCommonRoutes(http::Server& srv, bool isDirect, const bool& test, bool viewOnly,
                           const bool& physicalModes, const std::wstring& web,
                           const std::function<bool(const Req&)>& local,
                           const std::function<std::vector<Display>()>& available,

@@ -1,4 +1,5 @@
 #include "Session.h"
+#include "ViewOnly.h"
 #include "Json.h"
 #include "Service.h"
 #include "TailHTTP.h"
@@ -40,8 +41,8 @@ bool Rtc::ensureHevcSupported() {
     return false;
 }
 
-Session::Session(Rtc& rtc, Display display, int fps, int maxBitrate, bool showCursor)
-    : rtc_(rtc), display_(std::move(display)), input_(display_.bounds),
+Session::Session(Rtc& rtc, Display display, int fps, int maxBitrate, bool showCursor, bool viewOnly)
+    : rtc_(rtc), display_(std::move(display)), input_(display_.bounds), viewOnly_(viewOnly),
       fps_(fps), maxBitrate_(maxBitrate), maxBitrateAtomic_(maxBitrate),
       lastTargetBitrate_(std::min(4000000, std::max(300000, maxBitrate))),
       displayId_(display_.id) {
@@ -137,6 +138,8 @@ void Session::onDataChannelOpenCb(void* ud, const char* label) {
 void Session::onDataChannelMessageCb(void* ud, const uint8_t* data, size_t len) {
     auto* self = static_cast<Session*>(ud);
     if (!data || len == 0) return;
+    if (self->viewOnly_ && !view_only::allowsData(
+            std::string_view(reinterpret_cast<const char*>(data), len))) return;
     self->peerEventCount_.fetch_add(1, std::memory_order_relaxed);
     if (data[0] != '{') {
         if (data[0] >= 0x01 && data[0] <= 0x06) {
